@@ -1,0 +1,310 @@
+/* Prompt Highlighter: colours from VS Code Dark+ (Light+ in Forge's light theme) */
+
+:root {
+    --ph-text: #1f1f1f;
+    --ph-comma: #9a9a9a;
+    --ph-punct: #8a8a8a;
+    --ph-num: #098658;
+    --ph-wcolon: #0070c1;
+    --ph-kw: #af00db;
+    --ph-lkw: #0000ff;
+    --ph-lname: #267f99;
+    --ph-wild: #a31515;
+    --ph-esc: #ee0000;
+    --ph-comment: #008000;
+    --ph-error: #e51400;
+    --ph-r0: #b8860b;
+    --ph-r1: #d97706;
+    --ph-r2: #8a6d00;
+    --ph-s0: #a626a4;
+    --ph-s1: #7c3aed;
+    --ph-s2: #c026d3;
+    --ph-y0: #0451a5;
+    --ph-y1: #0e7490;
+    --ph-y2: #1d4ed8;
+    --ph-split: #0070c1;
+    --ph-cut: #e5484d;
+    --ph-band: rgba(0, 90, 200, 0.06);
+    --ph-editor: #ffffff;
+    --ph-sel: rgba(173, 214, 255, 0.65);
+    --ph-d0: 229, 72, 77;
+    --ph-d1: 202, 138, 4;
+    --ph-d2: 22, 163, 74;
+    --ph-d3: 37, 99, 235;
+    --ph-d4: 147, 51, 234;
+    --ph-d5: 234, 88, 12;
+    --ph-d6: 13, 148, 136;
+    --ph-d7: 219, 39, 119;
+    --ph-dup-a: 0.22;
+    --ph-dup-b: 0.42;
+}
+
+.dark {
+    --ph-text: #d4d4d4;
+    --ph-comma: #a3abb8;
+    --ph-punct: #808080;
+    --ph-num: #b5cea8;
+    --ph-wcolon: #9cdcfe;
+    --ph-kw: #c586c0;
+    --ph-lkw: #569cd6;
+    --ph-lname: #4ec9b0;
+    --ph-wild: #ce9178;
+    --ph-esc: #d7ba7d;
+    --ph-comment: #6a9955;
+    --ph-error: #f44747;
+    --ph-r0: #ffd700;
+    --ph-r1: #ff9f1c;
+    --ph-r2: #ffe680;
+    --ph-s0: #da70d6;
+    --ph-s1: #b267e6;
+    --ph-s2: #f0a6ec;
+    --ph-y0: #179fff;
+    --ph-y1: #4fc1ff;
+    --ph-y2: #8ab4ff;
+    --ph-split: #569cd6;
+    --ph-cut: #f44747;
+    --ph-band: rgba(120, 170, 255, 0.07);
+    --ph-editor: #1e1e1e;
+    --ph-sel: rgba(38, 79, 120, 0.6);
+    --ph-d0: 255, 107, 107;
+    --ph-d1: 255, 217, 61;
+    --ph-d2: 107, 203, 119;
+    --ph-d3: 77, 150, 255;
+    --ph-d4: 199, 125, 255;
+    --ph-d5: 255, 159, 69;
+    --ph-d6: 46, 196, 182;
+    --ph-d7: 241, 91, 181;
+    --ph-dup-a: 0.24;
+    --ph-dup-b: 0.45;
+}
+
+/* the box you type in: same place, text made invisible so the coloured copy behind it shows */
+.ph-host {
+    position: relative;
+}
+
+textarea.ph-ta {
+    position: relative;
+    z-index: 1;
+    color: transparent !important;
+    -webkit-text-fill-color: transparent !important;
+    background: transparent !important;
+    caret-color: var(--ph-text) !important;
+}
+
+textarea.ph-ta::selection {
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    background: var(--ph-sel);
+}
+
+textarea.ph-ta::placeholder {
+    color: var(--input-placeholder-color, #9ca3af);
+    -webkit-text-fill-color: var(--input-placeholder-color, #9ca3af);
+    opacity: 1;
+}
+
+/* the coloured copy */
+.ph-back {
+    position: absolute;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+    color: var(--ph-text);
+    margin: 0;
+    user-select: none;
+}
+
+.ph-back.ph-editor-bg {
+    background-color: var(--ph-editor) !important;
+}
+
+.ph-content {
+    min-height: 100%;
+}
+
+.ph-back span {
+    font: inherit;
+    letter-spacing: inherit;
+}
+
+.ph-t { color: var(--ph-text); }
+.ph-c { color: var(--ph-comma); }
+.ph-p, .ph-ln { color: var(--ph-punct); }
+.ph-n { color: var(--ph-num); }
+.ph-wc { color: var(--ph-wcolon); }
+.ph-op, .ph-kw { color: var(--ph-kw); }
+.ph-lk { color: var(--ph-lkw); }
+.ph-lname { color: var(--ph-lname); }
+.ph-wild { color: var(--ph-wild); }
+.ph-esc { color: var(--ph-esc); }
+.ph-cm { color: var(--ph-comment); }
+.ph-r0 { color: var(--ph-r0); }
+.ph-r1 { color: var(--ph-r1); }
+.ph-r2 { color: var(--ph-r2); }
+.ph-s0 { color: var(--ph-s0); }
+.ph-s1 { color: var(--ph-s1); }
+.ph-s2 { color: var(--ph-s2); }
+.ph-y0 { color: var(--ph-y0); }
+.ph-y1 { color: var(--ph-y1); }
+.ph-y2 { color: var(--ph-y2); }
+
+.ph-bad {
+    color: var(--ph-error);
+    text-decoration: underline wavy var(--ph-error);
+    text-decoration-skip-ink: none;
+    text-underline-offset: 3px;
+}
+
+/* every second chunk of 75 tokens */
+.ph-band {
+    background-color: var(--ph-band);
+}
+
+/* where a new chunk of 75 tokens starts: a line, and the token count above it */
+.ph-split {
+    position: relative;
+}
+
+.ph-split::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    top: -0.05em;
+    height: 1.2em;
+    border-left: 2px solid var(--ph-split);
+}
+
+.ph-split::after {
+    content: attr(data-n);
+    position: absolute;
+    left: 1px;
+    top: -0.62em;
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1;
+    padding: 1px 3px 0;
+    border-radius: 3px;
+    background: var(--ph-split);
+    color: #fff;
+    letter-spacing: 0;
+    white-space: nowrap;
+    opacity: 0.9;
+}
+
+.ph-split-cut::before {
+    border-left-color: var(--ph-cut);
+}
+
+.ph-split-cut::after {
+    background: var(--ph-cut);
+}
+
+.ph-split-break::before,
+.ph-split-break::after {
+    opacity: 0.55;
+}
+
+/* repeated tags: the first one filled, the repeats striped */
+.ph-dup.ph-first {
+    background-image: linear-gradient(rgba(var(--ph-dc), var(--ph-dup-a)), rgba(var(--ph-dc), var(--ph-dup-a)));
+    box-shadow: inset 0 -2px 0 rgba(var(--ph-dc), 0.9);
+}
+
+.ph-dup.ph-again {
+    background-image: repeating-linear-gradient(135deg, rgba(var(--ph-dc), var(--ph-dup-b)) 0 3px, transparent 3px 6px);
+    box-shadow: inset 0 -2px 0 rgba(var(--ph-dc), 0.9);
+}
+
+.ph-d0 { --ph-dc: var(--ph-d0); }
+.ph-d1 { --ph-dc: var(--ph-d1); }
+.ph-d2 { --ph-dc: var(--ph-d2); }
+.ph-d3 { --ph-dc: var(--ph-d3); }
+.ph-d4 { --ph-dc: var(--ph-d4); }
+.ph-d5 { --ph-dc: var(--ph-d5); }
+.ph-d6 { --ph-dc: var(--ph-d6); }
+.ph-d7 { --ph-dc: var(--ph-d7); }
+
+/* "2 repeated" button in the corner of the box, and its list */
+.ph-badge {
+    position: absolute;
+    z-index: 3;
+    font: 600 11px/1 system-ui, sans-serif;
+    padding: 3px 7px;
+    min-width: 20px;
+    margin: 0;
+    border-radius: 999px;
+    border: 1px solid rgba(var(--ph-d0), 0.6);
+    background-color: var(--background-fill-primary, #fff);
+    background-image: linear-gradient(rgba(var(--ph-d0), 0.18), rgba(var(--ph-d0), 0.18));
+    color: var(--body-text-color, #111);
+    cursor: pointer;
+    opacity: 0.75;
+}
+
+.ph-badge:hover {
+    opacity: 1;
+}
+
+.ph-badge-l {
+    display: none;
+}
+
+.ph-badge:hover .ph-badge-l {
+    display: inline;
+}
+
+.ph-badge[hidden] {
+    display: none !important;
+}
+
+.ph-menu {
+    position: fixed;
+    z-index: 3000;
+    min-width: 220px;
+    max-width: 360px;
+    max-height: 50vh;
+    overflow-y: auto;
+    padding: 5px;
+    border-radius: 10px;
+    border: 1px solid var(--border-color-primary, rgba(0, 0, 0, 0.15));
+    background-color: var(--background-fill-primary, #fff);
+    background-image: linear-gradient(var(--block-background-fill, transparent), var(--block-background-fill, transparent));
+    color: var(--body-text-color, #111);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    font: 13px/1.35 system-ui, sans-serif;
+}
+
+.ph-menu-title {
+    color: var(--body-text-color-subdued, #6b7280);
+    font-size: 11.5px;
+    padding: 4px 8px 6px;
+}
+
+.ph-menu-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    margin: 0;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.ph-menu-row:hover {
+    background: rgba(127, 127, 127, 0.16);
+}
+
+.ph-sw {
+    flex: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    background: rgba(var(--ph-dc), 0.75);
+}
