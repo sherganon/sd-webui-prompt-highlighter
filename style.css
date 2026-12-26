@@ -37,6 +37,9 @@
     --ph-d7: 219, 39, 119;
     --ph-dup-a: 0.22;
     --ph-dup-b: 0.42;
+    --ph-ctl: #795e26;
+    --ph-cval: #a31515;
+    --ph-warn: #bf8803;
 }
 
 .dark {
@@ -76,6 +79,9 @@
     --ph-d7: 241, 91, 181;
     --ph-dup-a: 0.24;
     --ph-dup-b: 0.45;
+    --ph-ctl: #dcdcaa;
+    --ph-cval: #ce9178;
+    --ph-warn: #cca700;
 }
 
 /* the box you type in: same place, text made invisible so the coloured copy behind it shows */
@@ -148,6 +154,9 @@ textarea.ph-ta::placeholder {
 .ph-y0 { color: var(--ph-y0); }
 .ph-y1 { color: var(--ph-y1); }
 .ph-y2 { color: var(--ph-y2); }
+
+.ph-ck { color: var(--ph-ctl); }
+.ph-cv { color: var(--ph-cval); }
 
 .ph-bad {
     color: var(--ph-error);
@@ -307,4 +316,167 @@ textarea.ph-ta::placeholder {
     height: 14px;
     border-radius: 3px;
     background: rgba(var(--ph-dc), 0.75);
+}
+
+/* problems: red = ignored by Forge, yellow = works, but maybe not as you meant */
+.ph-back .ph-sq-err {
+    text-decoration: underline wavy var(--ph-error);
+    text-decoration-skip-ink: none;
+    text-underline-offset: 3px;
+}
+
+.ph-back .ph-sq-warn {
+    text-decoration: underline wavy var(--ph-warn);
+    text-decoration-skip-ink: none;
+    text-underline-offset: 3px;
+}
+
+/* the popup next to the mouse */
+.ph-pop {
+    position: fixed;
+    z-index: 3001;
+    width: max-content;
+    max-width: min(380px, calc(100vw - 16px));
+    padding: 9px 11px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--border-color-primary, rgba(0, 0, 0, 0.15));
+    background-color: var(--background-fill-primary, #fff);
+    background-image: linear-gradient(var(--block-background-fill, transparent), var(--block-background-fill, transparent));
+    color: var(--body-text-color, #111);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    font: 13px/1.45 system-ui, sans-serif;
+    pointer-events: auto;
+}
+
+.ph-pop-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 600;
+    margin-bottom: 4px;
+}
+
+.ph-pop-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ph-lkw);
+}
+
+.ph-pop-dot.ph-pop-err { background: var(--ph-error); }
+.ph-pop-dot.ph-pop-warn { background: var(--ph-warn); }
+
+.ph-pop-problem {
+    margin: 6px 0;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border-left: 3px solid var(--ph-warn);
+    background: rgba(204, 167, 0, 0.1);
+}
+
+.ph-pop-problem.ph-pop-err {
+    border-left-color: var(--ph-error);
+    background: rgba(229, 20, 0, 0.08);
+}
+
+.ph-pop-fix {
+    margin-top: 3px;
+    color: var(--body-text-color-subdued, #6b7280);
+}
+
+.ph-pop-btn {
+    display: inline-block;
+    margin: 6px 0 0;
+    padding: 3px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border-color-primary, rgba(0, 0, 0, 0.2));
+    background: var(--button-secondary-background-fill, rgba(127, 127, 127, 0.12));
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.ph-pop-btn:hover {
+    background: rgba(127, 127, 127, 0.25);
+}
+
+.ph-pop code {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 12px;
+}
+
+.ph-pop-line {
+    margin-top: 3px;
+}
+
+.ph-pop-summary {
+    margin-top: 7px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border-color-primary, rgba(0, 0, 0, 0.1));
+    color: var(--body-text-color-subdued, #6b7280);
+    font-size: 12px;
+}
+
+.ph-pop-forms {
+    margin-top: 7px;
+    display: grid;
+    gap: 3px;
+}
+
+.ph-pop-form {
+    display: flex;
+    gap: 9px;
+    align-items: baseline;
+}
+
+.ph-pop-form span {
+    color: var(--body-text-color-subdued, #6b7280);
+    font-size: 12px;
+}
+
+.ph-pop-curve {
+    margin-top: 7px;
+}
+
+.ph-pop-curve svg {
+    display: block;
+    overflow: visible;
+}
+
+.ph-pop-curve text {
+    font: 10px system-ui, sans-serif;
+    fill: var(--body-text-color-subdued, #6b7280);
+}
+
+.ph-pop-axis {
+    stroke: var(--body-text-color-subdued, #9ca3af);
+    stroke-width: 1;
+    opacity: 0.5;
+}
+
+.ph-pop-line-path {
+    fill: none;
+    stroke: var(--ph-num);
+    stroke-width: 2;
+    stroke-linejoin: round;
+}
+
+.ph-pop-map {
+    margin-top: 7px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.ph-pop-map svg {
+    display: block;
+    flex: none;
+    border-radius: 4px;
+    overflow: hidden;
+}
+
+.ph-pop-map span {
+    color: var(--body-text-color-subdued, #6b7280);
+    font-size: 12px;
 }

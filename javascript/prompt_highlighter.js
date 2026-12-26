@@ -13,6 +13,12 @@
         }
     })();
     const API = ROOT_URL + "/prompt-highlighter/api";
+    // the Prompt Controls extension (<steps:28>, <cfg:7::4>, ...), when it is installed
+    const CTL_API = ROOT_URL + "/prompt-controls/api";
+    const CTL = { on: false, names: new Set(), types: {} };
+    // installed LoRA names, to spot typos
+    const NET = { loras: null, at: 0 };
+    const HOVER_DELAY = 450;
 
     // Forge's prompt boxes: [element id, group, positive or negative]
     const BOXES = [
@@ -35,6 +41,9 @@
         bands: true,
         editorBg: false,
         comments: true,
+        check: true,
+        hover: true,
+        hoverErrorsOnly: false,
     };
     const boxes = new Set();
     const groups = new Map(); // name -> { pos: Box, neg: Box }
@@ -97,6 +106,25 @@
             }
             if (ch === "<") {
                 const m = /^<(\w+):([^>\n]+)>/.exec(text.slice(i, i + 300));
+                if (m && CTL.names.has(m[1].toLowerCase())) {
+                    // a Prompt Controls tag: its own colour for the name, numbers green, : and :: purple
+                    flush();
+                    let p = i;
+                    push(p, p + 1, "ph-ln"); p += 1;
+                    push(p, p + m[1].length, "ph-ck"); p += m[1].length;
+                    push(p, p + 1, "ph-ln"); p += 1;
+                    const words = CTL.types[m[1].toLowerCase()] === "sampler" || CTL.types[m[1].toLowerCase()] === "scheduler";
+                    const re = words ? /(:+)|([^:]+)/g : /(:+)|([+-]?(?:\d+\.?\d*|\.\d+)%?)|([^:\d+.-]+|.)/g;
+                    let a;
+                    while ((a = re.exec(m[2]))) {
+                        const c = a[1] ? "ph-op" : !words && a[2] ? "ph-n" : "ph-cv";
+                        push(p, p + a[0].length, c);
+                        p += a[0].length;
+                    }
+                    push(p, p + 1, "ph-ln");
+                    i = p + 1;
+                    continue;
+                }
                 if (m) {
                     flush();
                     let p = i;
@@ -218,7 +246,7 @@
         };
         for (const t of toks) {
             const c = t.c;
-            if (c === "ph-c" || c === "ph-kw" || c === "ph-cm" || c === "ph-op") { end(); continue; }
+            if (c === "ph-c" || c === "ph-kw" || c === "ph-cm" || c === "ph-op" || c === "ph-ck") { end(); continue; }
             if (c === "ph-lname") { out.push({ s: t.s, e: t.e, key: `<${t.net}:${t.name}>` }); continue; }
             if (c === "ph-wild") { out.push({ s: t.s, e: t.e, key: text.slice(t.s, t.e).toLowerCase() }); continue; }
             if (c === "ph-t" || c === "ph-p") {
@@ -253,6 +281,10 @@
             this.split = { text: null, splits: [] };
             this.reqText = null;
             this.timer = null;
+            this.syntax = []; // Forge's special syntax, explained (prompt_highlighter_explain.js)
+            this.ctl = { text: null, tags: [] }; // Prompt Controls tags, checked by its API
+            this.ctlReq = null;
+            this.ctlTimer = null;
             this.raf = 0;
             this.host = ta.parentElement;
             this.host.classList.add("ph-host");
@@ -272,10 +304,21 @@
             this.host.insertBefore(this.back, ta);
             this.host.append(this.badge);
             ta.classList.add("ph-ta");
-            this.onInput = () => this.changed();
-            this.onScroll = () => this.syncScroll();
+            this.onInput = () => { hidePop(); this.changed(); };
+            this.onScroll = () => { hidePop(); this.syncScroll(); };
+            this.onMove = (e) => hoverMove(this, e);
+            this.onLeave = () => hoverLeave();
+            this.onKey = (e) => {
+                // Shift, Ctrl, the Windows key and shortcuts like Win+Shift+S don't count as typing
+                if (QUIET_KEYS.has(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+                lastKey = Date.now();
+                hidePop();
+            };
             ta.addEventListener("input", this.onInput);
             ta.addEventListener("scroll", this.onScroll, { passive: true });
+            ta.addEventListener("mousemove", this.onMove);
+            ta.addEventListener("mouseleave", this.onLeave);
+            ta.addEventListener("keydown", this.onKey);
             // Gradio sets the box's value directly (Read generation parameters, styles, paste): notice that too
             const box = this;
             Object.defineProperty(ta, "value", {
@@ -293,6 +336,11 @@
             this.ro.disconnect();
             this.ta.removeEventListener("input", this.onInput);
             this.ta.removeEventListener("scroll", this.onScroll);
+            this.ta.removeEventListener("mousemove", this.onMove);
+            this.ta.removeEventListener("mouseleave", this.onLeave);
+            this.ta.removeEventListener("keydown", this.onKey);
+            if (pop.box === this) hidePop();
+            clearTimeout(this.ctlTimer);
             delete this.ta.value; // back to the normal value property
             this.ta.classList.remove("ph-ta");
             this.ta.style.removeProperty("color");
@@ -342,11 +390,80 @@
             const text = this.ta.value;
             if (text === this.text) return;
             if (this.split.text !== null && this.split.text !== text) this.split = { text, splits: shiftSplits(this.split.text, text, this.split.splits) };
+            if (this.ctl.text !== null && this.ctl.text !== text) this.ctl = { text, tags: shiftTags(this.ctl.text, text, this.ctl.tags) };
             this.text = text;
             this.toks = lex(text);
             this.tags = S.dups ? tagsOf(text, this.toks) : [];
+            this.explain();
             updateGroup(this.group);
             this.askSplits();
+            this.askControls();
+        }
+
+        // what Forge's special syntax does here (for the popups) and what's wrong with it (for the squiggles)
+        explain() {
+            const X = window.PHExplain;
+            this.syntax = X && (S.check || S.hover)
+                ? X.findSyntax(this.text || "", { comments: S.comments, positive: this.kind !== "neg", steps: this.steps(), loras: NET.loras, controls: CTL.names })
+                : [];
+        }
+
+        // the Steps the prompt really gets: a <steps:..> tag, or the slider of this tab
+        steps() {
+            const t = this.ctl.tags.find((x) => x.name === "steps" && x.used);
+            if (t) { const m = /\d+/.exec(t.text.split(":")[1] || ""); if (m) return parseInt(m[0], 10); }
+            const id = this.group.startsWith("img2img") ? "img2img_steps" : "txt2img_steps";
+            const el = document.querySelector(`#${id} input[type=number]`) || document.querySelector(`#${id} input`);
+            const v = el ? parseInt(el.value, 10) : NaN;
+            return v > 0 ? v : null;
+        }
+
+        // the Width and Height sliders of this tab
+        size() {
+            const tab = this.group.startsWith("img2img") ? "img2img" : "txt2img";
+            const read = (id) => {
+                const el = document.querySelector(`#${tab}_${id} input[type=number]`) || document.querySelector(`#${tab}_${id} input`);
+                const v = el ? parseInt(el.value, 10) : NaN;
+                return v > 0 ? v : null;
+            };
+            return [read("width"), read("height")];
+        }
+
+        askControls(force) {
+            clearTimeout(this.ctlTimer);
+            if (!CTL.on || !(S.check || S.hover)) return;
+            this.ctlTimer = setTimeout(async () => {
+                const text = this.ta.value;
+                const steps = this.steps();
+                const [width, height] = this.size();
+                const key = `${steps}:${width}x${height}\u0000${text}`;
+                if (!force && this.ctlReq === key) return;
+                this.ctlReq = key;
+                if (!/<\w+:/.test(text) && !this.ctl.tags.length) { // nothing to check
+                    this.ctl = { text, tags: [] };
+                    return;
+                }
+                try {
+                    const r = await fetch(`${CTL_API}/check`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, positive: this.kind !== "neg", steps, width, height }) });
+                    if (!r.ok) throw new Error(r.status);
+                    const res = await r.json();
+                    if (this.ta.value !== text) return;
+                    this.ctl = { text, tags: res.tags || [] };
+                    this.explain(); // a <steps> tag changes the explanations
+                    this.render();
+                } catch (e) {
+                    this.ctlReq = null;
+                }
+            }, text_len_delay(this.ta.value));
+        }
+
+        // ranges to underline: Prompt Controls tags and Forge syntax with problems
+        decor() {
+            if (!S.check) return [];
+            const out = [];
+            for (const t of this.ctl.text === this.text ? this.ctl.tags : []) if (t.severity) out.push({ s: t.start, e: t.end, severity: t.severity });
+            if (window.PHExplain) out.push(...window.PHExplain.decor(this.syntax));
+            return out;
         }
 
         askSplits() {
@@ -374,9 +491,11 @@
             const toks = this.toks;
             const dups = this.dups;
             const splits = S.chunks && this.split.text === text ? this.split.splits : [];
+            const decor = this.decor();
             const pts = new Set([0, text.length]);
             for (const t of toks) { pts.add(t.s); pts.add(t.e); }
             for (const d of dups) { pts.add(d.s); pts.add(d.e); }
+            for (const d of decor) { if (d.s >= 0 && d.e <= text.length) { pts.add(d.s); pts.add(d.e); } }
             for (const s of splits) if (s.pos > 0 && s.pos < text.length) pts.add(s.pos);
             const points = [...pts].sort((a, b) => a - b);
             const parts = [];
@@ -398,7 +517,14 @@
                 const tc = ti < toks.length && toks[ti].s <= a ? toks[ti].c : "ph-t";
                 while (di < dups.length && dups[di].e <= a) di++;
                 const dc = di < dups.length && dups[di].s <= a ? dups[di].c : "";
-                const cls = tc + (dc ? " " + dc : "") + (S.bands && chunk % 2 === 1 ? " ph-band" : "");
+                let sq = "";
+                for (const d of decor) {
+                    if (d.s <= a && d.e >= b) {
+                        if (d.severity === "error") { sq = " ph-sq-err"; break; }
+                        sq = " ph-sq-warn";
+                    }
+                }
+                const cls = tc + (dc ? " " + dc : "") + sq + (S.bands && chunk % 2 === 1 ? " ph-band" : "");
                 const last = parts[parts.length - 1];
                 if (!marker && last && last.cls === cls) last.text += text.slice(a, b);
                 else parts.push({ marker, cls, text: text.slice(a, b) });
@@ -442,6 +568,305 @@
             else if (s.pos >= before.length - q) out.push({ ...s, pos: s.pos + delta });
         }
         return out;
+    }
+
+    // Prompt Controls results move along with the text the same way
+    function shiftTags(before, after, tags) {
+        let p = 0;
+        const min = Math.min(before.length, after.length);
+        while (p < min && before[p] === after[p]) p++;
+        let q = 0;
+        while (q < min - p && before[before.length - 1 - q] === after[after.length - 1 - q]) q++;
+        const delta = after.length - before.length;
+        const out = [];
+        for (const t of tags) {
+            if (t.end <= p) out.push(t);
+            else if (t.start >= before.length - q) out.push({ ...t, start: t.start + delta, end: t.end + delta });
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ hover popups
+
+    const pop = { el: null, box: null, target: null, timer: 0, hideTimer: 0, raf: 0, x: 0, y: 0, frozen: false, blurAt: 0 };
+    const HIDE_DELAY = 450; // time to move the mouse from the text to the popup
+    let lastKey = 0;
+    // keys that don't change the text: pressing them (Shift, the Windows key for a screenshot...) keeps the popup open
+    const QUIET_KEYS = new Set(["Shift", "Control", "Alt", "AltGraph", "Meta", "OS", "CapsLock", "NumLock", "PrintScreen", "ContextMenu", "Fn"]);
+
+    // which character of the prompt is under the mouse: the coloured copy has exactly the box's layout
+    function offsetAt(box, x, y) {
+        const r = box.ta.getBoundingClientRect();
+        if (x < r.left || x > r.right || y < r.top || y > r.bottom) return -1;
+        // a line is taller than its letters: count the space above and below them as part of the line
+        const lh = parseFloat(getComputedStyle(box.ta).lineHeight) || 0;
+        const inside = (rc) => {
+            const pad = Math.max(0, (lh - rc.height) / 2) + 1;
+            return x >= rc.left && x < rc.right && y >= rc.top - pad && y < rc.bottom + pad;
+        };
+        const range = document.createRange();
+        let at = 0;
+        for (const sp of box.content.children) {
+            const len = sp.classList.contains("ph-split") ? 0 : sp.textContent.length;
+            const node = sp.firstChild;
+            if (len && node && [...sp.getClientRects()].some(inside)) {
+                for (let k = 0; k < len; k++) {
+                    range.setStart(node, k);
+                    range.setEnd(node, k + 1);
+                    if ([...range.getClientRects()].some(inside)) return at + k;
+                }
+            }
+            at += len;
+        }
+        return -1;
+    }
+
+    // a Prompt Controls tag or a piece of Forge syntax at this position, or null for plain words
+    function targetAt(box, pos) {
+        if (pos < 0 || pos >= (box.text || "").length) return null;
+        if (box.ctl.text === box.text) {
+            const t = box.ctl.tags.find((x) => pos >= x.start && pos < x.end);
+            if (t) return { kind: "control", key: `c${t.start}:${t.text}`, s: t.start, e: t.end, orig: t.text, tag: t };
+        }
+        const it = window.PHExplain ? window.PHExplain.pick(box.syntax, pos) : null;
+        if (it) return { kind: "syntax", key: `s${it.s}:${it.e}:${it.kind}`, s: it.s, e: it.e, orig: box.text.slice(it.s, it.e), item: it };
+        return null;
+    }
+
+    function hoverMove(box, e) {
+        if (!S.hover) return;
+        pop.x = e.clientX;
+        pop.y = e.clientY;
+        if (e.buttons) { hidePop(); return; } // selecting text
+        if (pop.frozen && Date.now() - pop.blurAt > 500) pop.frozen = false; // back from a screenshot or another window
+        if (pop.el) {
+            if (!pop.raf) pop.raf = requestAnimationFrame(() => { pop.raf = 0; followMouse(box); });
+            return;
+        }
+        clearTimeout(pop.timer);
+        pop.timer = setTimeout(() => showPop(box), HOVER_DELAY);
+    }
+
+    // while a popup is open it stays as long as the mouse is anywhere inside its tag or group
+    // (also on the words inside [ ] and ( )), or on its way to the popup.
+    // Resting on something else inside, like a weight within prompt editing, switches to that one.
+    function followMouse(box) {
+        if (!pop.el || !pop.target) return;
+        const pos = offsetAt(box, pop.x, pop.y);
+        const t = targetAt(box, pos);
+        const keep = () => { clearTimeout(pop.hideTimer); pop.hideTimer = 0; };
+        if (box !== pop.box) { if (!pop.hideTimer && !pop.frozen) pop.hideTimer = setTimeout(hidePop, HIDE_DELAY); return; }
+        if (t && t.key === pop.target.key) { keep(); clearTimeout(pop.timer); return; }
+        const inside = pos < 0 || (pos >= pop.target.s && pos < pop.target.e);
+        if (inside) {
+            keep();
+            clearTimeout(pop.timer);
+            if (t) pop.timer = setTimeout(() => showPop(box), HOVER_DELAY);
+            return;
+        }
+        if (!pop.hideTimer && !pop.frozen) pop.hideTimer = setTimeout(hidePop, HIDE_DELAY);
+        clearTimeout(pop.timer);
+        if (t) pop.timer = setTimeout(() => showPop(box), HOVER_DELAY);
+    }
+
+    function hoverLeave() {
+        clearTimeout(pop.timer);
+        if (pop.el && !pop.hideTimer && !pop.frozen) pop.hideTimer = setTimeout(hidePop, HIDE_DELAY);
+    }
+
+    // a screenshot tool (Win+Shift+S) or another window takes the focus: keep the popup where it is
+    function freezePop() {
+        pop.frozen = true;
+        pop.blurAt = Date.now();
+        clearTimeout(pop.hideTimer);
+        pop.hideTimer = 0;
+        clearTimeout(pop.timer);
+    }
+
+    function hidePop() {
+        clearTimeout(pop.timer);
+        clearTimeout(pop.hideTimer);
+        pop.hideTimer = 0;
+        if (pop.el) pop.el.remove();
+        pop.el = pop.box = pop.target = null;
+    }
+
+    function showPop(box) {
+        if (!S.hover || !box.ta.isConnected) return;
+        if (Date.now() - lastKey < 700) return; // still typing
+        const t = targetAt(box, offsetAt(box, pop.x, pop.y));
+        if (!t) return;
+        const problems = t.kind === "control" ? t.tag.problems : t.item.problems;
+        if (S.hoverErrorsOnly && !problems.length) return;
+        if (t.kind === "syntax" && t.item.kind === "lora" && problems.length) loadLoras(); // maybe it was just added
+        renderPop(box, t);
+    }
+
+    function node(tag, cls, text) {
+        const n = document.createElement(tag);
+        if (cls) n.className = cls;
+        if (text != null) n.textContent = text;
+        return n;
+    }
+
+    function renderPop(box, t) {
+        hidePop();
+        let title, lines, problems, summary = "", forms = [], curve = null, curveKind = "", map = null, mapCaption = "";
+        if (t.kind === "control") {
+            const tag = t.tag, info = tag.info || {};
+            title = info.title || `<${tag.written}>`;
+            lines = info.explain ? [info.explain] : [];
+            problems = tag.problems;
+            summary = info.summary || "";
+            if (tag.severity === "error") forms = info.forms && info.forms.length ? info.forms : (info.syntax || []).map((s) => ({ syntax: s, meaning: "" }));
+            curve = info.curve || null;
+            curveKind = tag.name;
+            map = info.map || null;
+            mapCaption = info.map_caption || "";
+        } else {
+            title = t.item.title;
+            lines = t.item.lines;
+            problems = t.item.problems;
+        }
+        const p = node("div", "ph-pop");
+        p.setAttribute("role", "tooltip");
+        const sev = problems.some((x) => x.severity === "error") ? "err" : problems.length ? "warn" : "info";
+        const head = node("div", "ph-pop-head");
+        head.append(node("span", `ph-pop-dot ph-pop-${sev}`), node("span", "ph-pop-title", title));
+        p.append(head);
+        for (const pr of problems) {
+            const row = node("div", `ph-pop-problem ph-pop-${pr.severity === "error" ? "err" : "warn"}`);
+            row.append(node("div", "ph-pop-msg", pr.message));
+            if (pr.fix) row.append(node("div", "ph-pop-fix", pr.fix));
+            if (pr.replacement) {
+                const b = node("button", "ph-pop-btn");
+                b.type = "button";
+                b.append("Change to ", node("code", null, pr.replacement));
+                b.addEventListener("mousedown", (e) => e.preventDefault());
+                b.addEventListener("click", () => applyFix(box, t, pr.replacement));
+                row.append(b);
+            }
+            p.append(row);
+        }
+        for (const line of lines) p.append(node("div", "ph-pop-line", line));
+        if (curve && curve.length > 1) p.append(curveSvg(curve, curveKind));
+        if (map && map.length) p.append(mapSvg(map, mapCaption));
+        if (forms.length) {
+            const f = node("div", "ph-pop-forms");
+            for (const fm of forms) {
+                const r = node("div", "ph-pop-form");
+                r.append(node("code", null, fm.syntax));
+                if (fm.meaning) r.append(node("span", null, fm.meaning));
+                f.append(r);
+            }
+            p.append(f);
+        }
+        if (summary) p.append(node("div", "ph-pop-summary", summary));
+        p.addEventListener("mouseenter", () => { clearTimeout(pop.hideTimer); pop.hideTimer = 0; });
+        p.addEventListener("mouseleave", hoverLeave);
+        document.body.append(p);
+        pop.el = p;
+        pop.box = box;
+        pop.target = t;
+        const w = p.offsetWidth, h = p.offsetHeight, m = 8;
+        let x = pop.x + 14, y = pop.y + 20;
+        if (x + w > window.innerWidth - m) x = Math.max(m, window.innerWidth - w - m);
+        if (y + h > window.innerHeight - m) y = Math.max(m, pop.y - h - 12);
+        p.style.left = `${x}px`;
+        p.style.top = `${y}px`;
+    }
+
+    // a small chart of how a value changes from the first to the last step
+    function curveSvg(points, kind) {
+        const W = 264, H = 70, L = 30, R = 8, T = 8, B = 18;
+        const ys = points.map((p) => p[1]);
+        let lo = Math.min(...ys), hi = Math.max(...ys);
+        if (kind === "detail") { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+        if (hi - lo < 1e-6) { hi += 1; lo -= 1; }
+        const X = (x) => L + x * (W - L - R);
+        const Y = (y) => T + (1 - (y - lo) / (hi - lo)) * (H - T - B);
+        const d = points.map((p, i) => `${i ? "L" : "M"}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join(" ");
+        const f = (v) => String(Math.round(v * 100) / 100);
+        const zero = kind === "detail" ? `<line x1="${L}" x2="${W - R}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" class="ph-pop-axis" stroke-dasharray="3 3"/>` : "";
+        const wrap = node("div", "ph-pop-curve");
+        wrap.innerHTML =
+            `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true">` +
+            `<line x1="${L}" x2="${L}" y1="${T}" y2="${H - B}" class="ph-pop-axis"/>` +
+            `<line x1="${L}" x2="${W - R}" y1="${H - B}" y2="${H - B}" class="ph-pop-axis"/>${zero}` +
+            `<path d="${d}" class="ph-pop-line-path"/>` +
+            `<text x="${L - 4}" y="${T + 4}" text-anchor="end">${f(hi)}</text>` +
+            `<text x="${L - 4}" y="${H - B}" text-anchor="end">${f(lo)}</text>` +
+            `<text x="${L}" y="${H - 4}">first step</text>` +
+            `<text x="${W - R}" y="${H - 4}" text-anchor="end">last step</text></svg>`;
+        return wrap;
+    }
+
+    // where <light:...> pushes the image towards bright or dark, as a small grey picture
+    function mapSvg(rows, caption) {
+        const W = 132, H = 88, cw = W / rows[0].length, ch = H / rows.length;
+        let cells = "";
+        rows.forEach((row, y) => row.forEach((v, x) => {
+            const g = Math.round(Math.min(1, Math.max(0, v)) * 255);
+            cells += `<rect x="${(x * cw).toFixed(2)}" y="${(y * ch).toFixed(2)}" width="${(cw + 0.5).toFixed(2)}" height="${(ch + 0.5).toFixed(2)}" fill="rgb(${g},${g},${g})"/>`;
+        }));
+        const wrap = node("div", "ph-pop-map");
+        wrap.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" aria-hidden="true"><defs><filter id="ph-blur"><feGaussianBlur stdDeviation="4"/></filter></defs><g filter="url(#ph-blur)">${cells}</g><rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" fill="none" class="ph-pop-axis"/></svg>`;
+        wrap.append(node("span", null, caption || "Lighter and darker areas the image is pushed towards"));
+        return wrap;
+    }
+
+    // replace the tag with the suggested one, as if typed (so Ctrl+Z undoes it)
+    function applyFix(box, t, replacement) {
+        const ta = box.ta;
+        const text = ta.value;
+        let s = t.s, e = t.e;
+        if (text.slice(s, e) !== t.orig) {
+            const k = text.indexOf(t.orig);
+            if (k < 0) { hidePop(); return; }
+            s = k;
+            e = k + t.orig.length;
+        }
+        hidePop();
+        ta.focus();
+        ta.setSelectionRange(s, e);
+        let ok = false;
+        try { ok = document.execCommand("insertText", false, replacement); } catch (err) { ok = false; }
+        if (!ok) {
+            ta.setRangeText(replacement, s, e, "end");
+            ta.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+    }
+
+    // ------------------------------------------------------------------ Prompt Controls and LoRA names
+
+    async function loadControls() {
+        try {
+            const r = await fetch(`${CTL_API}/tags`);
+            if (!r.ok) throw new Error(r.status);
+            const res = await r.json();
+            const tags = res.tags || {};
+            CTL.names = new Set(Object.keys(tags));
+            CTL.types = Object.fromEntries(Object.entries(tags).map(([k, v]) => [k, v.type]));
+            CTL.on = CTL.names.size > 0;
+        } catch (e) {
+            CTL.on = false; // not installed: everything else works as before
+            CTL.names = new Set();
+        }
+        for (const b of boxes) { b.text = null; b.update(); }
+    }
+
+    async function loadLoras(force) {
+        if (!force && Date.now() - NET.at < 15000) return;
+        NET.at = Date.now();
+        try {
+            const r = await fetch(`${API}/networks`);
+            if (!r.ok) throw new Error(r.status);
+            const res = await r.json();
+            NET.loras = Array.isArray(res.loras) ? new Set(res.loras) : null;
+        } catch (e) {
+            NET.loras = null;
+        }
+        for (const b of boxes) { b.explain(); b.render(); }
     }
 
     // ------------------------------------------------------------------ repeated tags, across both prompts
@@ -597,6 +1022,9 @@
         S.bands = pick("ph_bands", true);
         S.editorBg = pick("ph_editor_bg", false);
         S.comments = pick("enable_prompt_comments", true);
+        S.check = pick("ph_check", true);
+        S.hover = pick("ph_hover", true);
+        S.hoverErrorsOnly = pick("ph_hover_errors_only", false);
         if (before === JSON.stringify(S)) return;
         detachAll();
         scan();
@@ -604,9 +1032,26 @@
 
     function init() {
         if (window.__promptHighlighter) return;
-        window.__promptHighlighter = { boxes, groups, lex, tagsOf, shiftSplits, S, rescan: scan };
+        window.__promptHighlighter = { boxes, groups, lex, tagsOf, shiftSplits, shiftTags, S, CTL, NET, rescan: scan, offsetAt, targetAt, hidePop };
         readOptions();
         scan();
+        loadControls();
+        loadLoras(true);
+        // a different Steps value or size changes the explanations ("from step 12 of 28")
+        let stepsRaf = 0;
+        const stepsChanged = (e) => {
+            if (!e.target || !e.target.closest || !e.target.closest("#txt2img_steps, #img2img_steps, #txt2img_width, #txt2img_height, #img2img_width, #img2img_height")) return;
+            if (stepsRaf) return;
+            stepsRaf = requestAnimationFrame(() => {
+                stepsRaf = 0;
+                boxes.forEach((b) => { b.explain(); b.render(); b.askControls(); });
+            });
+        };
+        document.addEventListener("input", stepsChanged, true);
+        document.addEventListener("change", stepsChanged, true);
+        window.addEventListener("scroll", () => { if (pop.el && !pop.frozen) hidePop(); }, true);
+        window.addEventListener("blur", () => { if (pop.el) freezePop(); });
+        document.addEventListener("visibilitychange", () => { if (document.hidden && pop.el) freezePop(); });
         // boxes that appear later (the character editor, extensions)
         new MutationObserver((muts) => {
             for (const m of muts) {
@@ -622,7 +1067,7 @@
             }
         }).observe(document.body, { childList: true, subtree: true });
         window.addEventListener("resize", () => boxes.forEach((b) => b.layout()));
-        document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDupMenu(); }, true);
+        document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeDupMenu(); hidePop(); } }, true);
     }
 
     if (typeof onOptionsChanged === "function") onOptionsChanged(readOptions);

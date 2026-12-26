@@ -1,6 +1,6 @@
 # Prompt Highlighter for Forge Neo
 
-**Colour-coded prompts like in a code editor, with the exact 75-token chunk splits and repeated tags marked.**
+**Colour-coded prompts like in a code editor, with the exact 75-token chunk splits, repeated tags marked, and mistakes underlined with a fix one click away.**
 
 An extension for [Stable Diffusion WebUI Forge – Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo) that colours your prompts with VS Code's Dark+ colours (Light+ in the light theme). You can see at a glance which bracket closes which, where a weight or LoRA is, where Forge cuts your prompt into chunks of 75 tokens, and which tags you accidentally wrote twice.
 
@@ -40,6 +40,17 @@ You keep typing in Forge's own prompt box: autocomplete, Ctrl+Up/Down for weight
 - `(smile:1.2)`, `[smile]`, `smile` and `Smile` count as the same tag; LoRAs are compared by name
 - A small counter in the corner of the box shows how many tags are repeated. Click it for the list, and click a tag there to jump to its next copy
 
+**Mistakes underlined, explanations on hover**
+- **Red wavy line:** Forge ignores it or reads it differently than you probably meant (an unclosed bracket, a LoRA that isn't installed, a `<lora:…>` in the negative prompt, `[tag:1.2]` written like a weight, prompt editing Forge can't read)
+- **Yellow wavy line:** it works, but maybe not as you meant (a very high LoRA strength, weights that add up to ×1.5 or more, prompt editing that never switches)
+- **Rest the mouse** on special syntax and a small popup says what it does with your numbers: the total weight of `((nested:1.2))` brackets, the real step where `[from:to:0.4]` switches (from the Steps slider), LoRA strengths and LoRA Control schedules, `[a|b]`, `{a|b}`, `__wildcards__`, `BREAK`, `AND`, escaped brackets. Plain words never get a popup
+- If something is wrong, the popup says how to fix it, often with a **fix button**. Ctrl+Z undoes it
+- LoRA names are checked against your installed LoRAs, with the right spelling suggested when it's close
+- The popup stays while you move the mouse onto it, and while you take a screenshot (Win+Shift+S)
+
+**Works with Prompt Controls**
+- With [Prompt Controls](https://github.com/sherganon/sd-webui-prompt-controls) installed, its tags (`<cfg:7::4>`, `<steps:28>`, `<light:left>`…) get their own colours, mistakes in them are underlined, and their popups show what the tag does, a fix button, and small charts (how CFG or detail changes over the steps, where the light falls)
+
 **Where it works**
 - txt2img, img2img and Hires prompt boxes
 - The prompt boxes of [Character Gallery](https://github.com/sherganon/sd-webui-character-gallery), if you use it
@@ -67,13 +78,15 @@ No extra packages are needed. Everything it uses already ships with Forge.
 
 ## Settings
 
-**Settings → Prompt Highlighter:** turn colours, repeated tags, chunk lines and chunk tint on or off, and optionally give the prompt boxes VS Code's code editor background.
+**Settings → Prompt Highlighter:** turn colours, repeated tags, chunk lines and chunk tint on or off, optionally give the prompt boxes VS Code's code editor background, and choose whether to underline problems and show popups (or popups only for problems).
 
 ---
 
 ## For extension developers
 
 Any `<textarea data-ph-group="name" data-ph-kind="pos">` (or `neg`) gets coloured too. Boxes with the same group count repeated tags together.
+
+`GET /prompt-highlighter/api/networks` lists the installed LoRA names.
 
 ---
 
@@ -85,7 +98,7 @@ Any `<textarea data-ph-group="name" data-ph-kind="pos">` (or `neg`) gets coloure
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Current version: **1.0.1**
+See [CHANGELOG.md](CHANGELOG.md). Current version: **1.2.1**
 
 ## Feedback & bugs
 

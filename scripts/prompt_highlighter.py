@@ -446,7 +446,8 @@ def analyze(text: str, positive: bool, engine: Engine = ENGINE) -> dict:
             s = Src.of(text)
             if o["comments"]:
                 s = strip_comments(s)
-            s = s.remove(RE_EXTRA_NET)
+            if positive:  # Forge only takes <lora:...> and similar tags out of the positive prompt; in the negative they are words
+                s = s.remove(RE_EXTRA_NET)
             subs = split_and(s) if positive else [s]
             parts, splits, best = [], [], 0
             for i, sub in enumerate(subs):
@@ -486,7 +487,24 @@ def create_router():
             return {"results": [analyze(str(t.get("text", "")), bool(t.get("positive", True))) for t in texts[:12]]}
         return analyze(str(body.get("text", "")), bool(body.get("positive", True)))
 
+    @r.get("/networks")
+    def networks():
+        return {"loras": lora_names()}
+
     return r
+
+
+def lora_names() -> list[str] | None:
+    """Names Forge accepts in <lora:name:...>, or None when the LoRA extension isn't loaded."""
+    import sys
+
+    mod = sys.modules.get("networks")
+    if mod is None or not hasattr(mod, "available_network_aliases"):
+        return None
+    try:
+        return sorted(set(mod.available_network_aliases) | set(getattr(mod, "available_networks", {})))
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def on_app_started(_demo, app):
@@ -508,6 +526,9 @@ def on_ui_settings():
         ("ph_chunks", True, "Show where Forge splits the prompt into chunks of 75 tokens"),
         ("ph_bands", True, "Tint every second chunk of 75 tokens"),
         ("ph_editor_bg", False, "Code editor background for prompt boxes (VS Code dark / light)"),
+        ("ph_check", True, "Underline problems: red when Forge ignores it, yellow when it works but maybe not as you meant"),
+        ("ph_hover", True, "Popups when the mouse rests on special syntax ( ), [ ], <lora:...>, BREAK... and Prompt Controls tags"),
+        ("ph_hover_errors_only", False, "Popups only for problems (not for syntax that is fine)"),
     ]
     for key, default, label in opts:
         shared.opts.add_option(key, shared.OptionInfo(default, label, section=section))
