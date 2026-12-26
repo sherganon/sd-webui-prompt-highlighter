@@ -110,6 +110,18 @@ textarea.ph-ta::placeholder {
     opacity: 1;
 }
 
+/* Both layers must space every letter the same way. The copy is made of many small pieces, and fonts only
+   adjust letter pairs (kerning, joined letters) inside one piece, so with those on the copy drifts away from
+   the real text. That shows most on Windows at 100% zoom, where letters are snapped to whole pixels. */
+textarea.ph-ta,
+.ph-back,
+.ph-back span {
+    font-kerning: none !important;
+    font-variant-ligatures: none !important;
+    font-feature-settings: "kern" 0, "liga" 0, "clig" 0, "calt" 0 !important;
+    text-rendering: optimizeSpeed !important;
+}
+
 /* the coloured copy */
 .ph-back {
     position: absolute;

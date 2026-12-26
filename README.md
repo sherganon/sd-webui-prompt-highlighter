@@ -98,7 +98,7 @@ Any `<textarea data-ph-group="name" data-ph-kind="pos">` (or `neg`) gets coloure
 
 ## Changelog
 
-See [CHANGELOG.md](CHANGELOG.md). Current version: **1.2.1**
+See [CHANGELOG.md](CHANGELOG.md). Current version: **1.2.2**
 
 ## Feedback & bugs
 

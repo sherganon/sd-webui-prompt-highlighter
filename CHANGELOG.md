@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2 — 2026-12-26
+
+### Fixed
+- At 100% browser zoom (seen on Windows) the text cursor and the coloured letters could drift apart, so typing and moving the cursor felt like it skipped letters. Both layers now space every letter the same way (no kerning or joined letters)
+
 ## 1.2.1 — 2026-12-20
 
 ### Changed
